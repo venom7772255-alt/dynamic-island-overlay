@@ -148,33 +148,21 @@ class IslandView(context: Context) : LinearLayout(context) {
         anim.start()
     }
 
-    private fun togglePin() {
-        pinned = !pinned
-        Prefs.setPinned(context, pinned)
-        animatePin()
-    }
-
-    private fun animatePin() {
-        // лёгкая вибрация не требуется; просто обновим уведомление
-        (context as? OverlayService)?.updateNotification()
-    }
-
     private inner class TouchHandler : OnTouchListener {
         private var startX = 0f
         private var startY = 0f
         private var startRawX = 0f
         private var startRawY = 0f
-        private var lastRawX = 0f
-        private var lastRawY = 0f
         private var moved = false
-        private var dragging = false
         private var downTime = 0L
         private var longPressSent = false
 
         private val longPressTask = Runnable {
             if (!moved && !longPressSent) {
                 longPressSent = true
-                togglePin()
+                pinned = !pinned
+                Prefs.setPinned(context, pinned)
+                (context as? OverlayService)?.updateNotification()
             }
         }
 
@@ -187,10 +175,7 @@ class IslandView(context: Context) : LinearLayout(context) {
                     startY = lp.y.toFloat()
                     startRawX = event.rawX
                     startRawY = event.rawY
-                    lastRawX = event.rawX
-                    lastRawY = event.rawY
                     moved = false
-                    dragging = false
                     longPressSent = false
                     downTime = System.currentTimeMillis()
                     handler.postDelayed(longPressTask, 600L)
@@ -205,42 +190,32 @@ class IslandView(context: Context) : LinearLayout(context) {
                         handler.removeCallbacks(longPressTask)
                     }
                     if (moved && !pinned) {
-                        dragging = true
                         lp.x = (startX + dx).toInt()
                         lp.y = (startY + dy).toInt()
                         (context as? OverlayService)?.updateLayout(v, lp)
                     }
-                    lastRawX = event.rawX
-                    lastRawY = event.rawY
                     return true
                 }
 
                 MotionEvent.ACTION_UP -> {
                     handler.removeCallbacks(longPressTask)
-
                     val totalDy = event.rawY - startRawY
                     val totalDx = event.rawX - startRawX
-                    val duration = System.currentTimeMillis() - downTime
 
                     if (!moved && !longPressSent) {
-                        // одиночный тап
                         toggle()
                     } else if (!longPressSent && moved && !pinned) {
-                        // проверяем свайп вверх / вниз
                         if (abs(totalDy) > 30 * density && abs(totalDy) > abs(totalDx)) {
                             if (totalDy > 0 && !expanded) toggle()
                             else if (totalDy < 0 && expanded) toggle()
                         }
-                        // прилипание к левому/правому краю
                         snapToEdge(v, lp)
                     }
-                    dragging = false
                     return true
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressTask)
-                    dragging = false
                     return true
                 }
             }
@@ -257,7 +232,6 @@ class IslandView(context: Context) : LinearLayout(context) {
             } else {
                 lp.x = screenW - v.width - margin
             }
-            // ограничим по Y
             lp.y = max(margin, lp.y)
             (context as? OverlayService)?.updateLayout(v, lp)
             Prefs.setX(context, lp.x)
@@ -268,6 +242,4 @@ class IslandView(context: Context) : LinearLayout(context) {
     fun cleanup() {
         handler.removeCallbacks(ticker)
     }
-
-    fun isPinned() = pinned
 }
