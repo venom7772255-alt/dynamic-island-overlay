@@ -77,8 +77,8 @@ class OverlayService : Service() {
 
         val density = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
-        val initialW = (120 * density).toInt()
-        val initialH = (34 * density).toInt()
+        val initialW = (200 * density).toInt()
+        val initialH = (40 * density).toInt()
 
         var x = Prefs.getX(this)
         if (x == Int.MIN_VALUE) {
@@ -92,9 +92,12 @@ class OverlayService : Service() {
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
+            // TOP + START = координаты в пикселях от левого верхнего угла,
+            // включая строку состояния (можно тащить хоть на y=0 и выше)
             gravity = Gravity.TOP or Gravity.START
             this.x = x
             this.y = y
@@ -112,8 +115,6 @@ class OverlayService : Service() {
         if (intent?.action == ACTION_TOGGLE_PIN) {
             val newPinned = !Prefs.isPinned(this)
             Prefs.setPinned(this, newPinned)
-            island?.let { /* IslandView сам хранит pinned, но обновим через recreate */ }
-            // пересоздадим остров, чтобы применить состояние
             island?.let { runCatching { windowManager.removeView(it) } }
             island = null
             addOverlay()
