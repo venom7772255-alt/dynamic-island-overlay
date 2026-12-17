@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
@@ -15,6 +16,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var statusView: TextView
     private lateinit var sizeLabel: TextView
+    private lateinit var pinSwitch: Switch
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +62,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        pinSwitch = Switch(this).apply {
+            text = "Закрепить позицию (нельзя перетащить)"
+            isChecked = Prefs.isPinned(this@MainActivity)
+            setOnCheckedChangeListener { _, isChecked ->
+                Prefs.setPinned(this@MainActivity, isChecked)
+                // перезапустим сервис, чтобы применить
+                stopService(Intent(this@MainActivity, OverlayService::class.java))
+                val i = Intent(this@MainActivity, OverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    startForegroundService(i) else startService(i)
+            }
+        }
+
         sizeLabel = TextView(this).apply {
             text = "Ширина пилюли: ${Prefs.getSize(this@MainActivity)} dp"
             setPadding(0, 40, 0, 0)
@@ -75,12 +90,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {
-                    stopService(Intent(this@MainActivity, OverlayService::class.java))
-                    val i = Intent(this@MainActivity, OverlayService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                        startForegroundService(i) else startService(i)
+                    // ничего не делаем — размеры фиксированные в IslandView
                 }
             })
+        }
+
+        val help = TextView(this).apply {
+            text = "Жесты: тап — развернуть/свернуть; свайп вниз/вверх — раскрыть/свернуть; перетаскивание — двигать; долгий тап — закрепить/открепить; бросок к краю — прилипание."
+            textSize = 12f
+            setPadding(0, 40, 0, 0)
         }
 
         layout.addView(title)
@@ -88,8 +106,10 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnPerm)
         layout.addView(btnStart)
         layout.addView(btnStop)
+        layout.addView(pinSwitch)
         layout.addView(sizeLabel)
         layout.addView(seek)
+        layout.addView(help)
 
         setContentView(layout)
     }
@@ -97,7 +117,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         statusView.text = if (Settings.canDrawOverlays(this))
-            "✅ Разрешение выдано"
-        else "⚠️ Разрешение не выдано — нажми кнопку 1"
+            "Разрешение выдано"
+        else "Разрешение не выдано — нажми кнопку 1"
+        pinSwitch.isChecked = Prefs.isPinned(this)
     }
+}
 }
