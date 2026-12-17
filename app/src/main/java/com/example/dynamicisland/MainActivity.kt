@@ -8,15 +8,15 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusView: TextView
     private lateinit var sizeLabel: TextView
-    private lateinit var pinSwitch: Switch
+    private lateinit var pinSwitch: SwitchCompat
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,12 +62,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        pinSwitch = Switch(this).apply {
+        pinSwitch = SwitchCompat(this).apply {
             text = "Закрепить позицию (нельзя перетащить)"
             isChecked = Prefs.isPinned(this@MainActivity)
             setOnCheckedChangeListener { _, isChecked ->
                 Prefs.setPinned(this@MainActivity, isChecked)
-                // перезапустим сервис, чтобы применить
                 stopService(Intent(this@MainActivity, OverlayService::class.java))
                 val i = Intent(this@MainActivity, OverlayService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -89,9 +88,7 @@ class MainActivity : AppCompatActivity() {
                     Prefs.setSize(this@MainActivity, p)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    // ничего не делаем — размеры фиксированные в IslandView
-                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
 
@@ -121,5 +118,4 @@ class MainActivity : AppCompatActivity() {
         else "Разрешение не выдано — нажми кнопку 1"
         pinSwitch.isChecked = Prefs.isPinned(this)
     }
-}
 }
