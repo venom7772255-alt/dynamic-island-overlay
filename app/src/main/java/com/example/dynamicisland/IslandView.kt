@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -21,16 +22,17 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
-class IslandView(context: Context) : LinearLayout(context) {
+class IslandView(context: Context) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
 
-    // ШИРЕ, чем было (было 120x34 / 300x76)
-    private val collapsedW = (200 * density).toInt()
-    private val collapsedH = (40 * density).toInt()
-    private val expandedW  = (340 * density).toInt()
-    private val expandedH  = (84 * density).toInt()
+    // текущие размеры (dp из Prefs)
+    private var collapsedW = Prefs.getCollapsedW(context)
+    private var collapsedH = Prefs.getCollapsedH(context)
+    private var expandedW  = Prefs.getExpandedW(context)
+    private var expandedH  = Prefs.getExpandedH(context)
 
     private var expanded = false
     private var pinned = Prefs.isPinned(context)
@@ -54,6 +56,9 @@ class IslandView(context: Context) : LinearLayout(context) {
         includeFontPadding = false
     }
 
+    private val content: LinearLayout
+    private val resizeHandle: View
+
     private val handler = Handler(Looper.getMainLooper())
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val dateFmt = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
@@ -68,36 +73,56 @@ class IslandView(context: Context) : LinearLayout(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER
-        setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 100f
             setColor(0xFF000000.toInt())
         }
 
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
+        }
+
         val left = LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             addView(timeView)
             addView(dateView)
         }
         val spacer = View(context).apply {
-            layoutParams = LayoutParams(0, 1, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
         val right = LinearLayout(context).apply {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             addView(batteryView)
         }
-        addView(left)
-        addView(spacer)
-        addView(right)
+
+        content.addView(left)
+        content.addView(spacer)
+        content.addView(right)
+
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // Ручка изменения размера (правый нижний угол), видна в раскрытом состоянии
+        resizeHandle = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFFFFFFFF.toInt())
+            }
+            visibility = GONE
+            layoutParams = LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, (8 * density).toInt(), (8 * density).toInt())
+            }
+        }
+        addView(resizeHandle)
 
         dateView.visibility = GONE
-        layoutParams = LayoutParams(collapsedW, collapsedH)
-        setOnTouchListener(TouchHandler())
+        layoutParams = LayoutParams((collapsedW * density).toInt(), (collapsedH * density).toInt())
+        content.setOnTouchListener(TouchHandler())
+        resizeHandle.setOnTouchListener(ResizeHandler())
         updateInfo()
         handler.post(ticker)
     }
@@ -129,12 +154,13 @@ class IslandView(context: Context) : LinearLayout(context) {
     }
 
     private fun animateTo(expand: Boolean) {
-        val fromW = width.takeIf { it > 0 } ?: (if (expand) collapsedW else expandedW)
-        val fromH = height.takeIf { it > 0 } ?: (if (expand) collapsedH else expandedH)
-        val toW = if (expand) expandedW else collapsedW
-        val toH = if (expand) expandedH else collapsedH
+        val fromW = width.takeIf { it > 0 } ?: ((if (expand) collapsedW else expandedW) * density).toInt()
+        val fromH = height.takeIf { it > 0 } ?: ((if (expand) collapsedH else expandedH) * density).toInt()
+        val toW = ((if (expand) expandedW else collapsedW) * density).toInt()
+        val toH = ((if (expand) expandedH else collapsedH) * density).toInt()
 
         dateView.visibility = if (expand) VISIBLE else GONE
+        resizeHandle.visibility = if (expand) VISIBLE else GONE
 
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 200
@@ -168,7 +194,7 @@ class IslandView(context: Context) : LinearLayout(context) {
         }
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            val lp = v.layoutParams as android.view.WindowManager.LayoutParams
+            val lp = layoutParams as android.view.WindowManager.LayoutParams
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -190,10 +216,9 @@ class IslandView(context: Context) : LinearLayout(context) {
                         handler.removeCallbacks(longPressTask)
                     }
                     if (moved && !pinned) {
-                        // Свободное перемещение: без ограничений по краям
                         lp.x = (startX + dx).toInt()
                         lp.y = (startY + dy).toInt()
-                        (context as? OverlayService)?.updateLayout(v, lp)
+                        (context as? OverlayService)?.updateLayout(this@IslandView, lp)
                     }
                     return true
                 }
@@ -210,7 +235,6 @@ class IslandView(context: Context) : LinearLayout(context) {
                             if (totalDy > 0 && !expanded) toggle()
                             else if (totalDy < 0 && expanded) toggle()
                         }
-                        // Сохраняем позицию как есть (в любое место, в т.ч. на строку состояния)
                         Prefs.setX(context, lp.x)
                         Prefs.setY(context, lp.y)
                     }
@@ -219,6 +243,54 @@ class IslandView(context: Context) : LinearLayout(context) {
 
                 MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressTask)
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    private inner class ResizeHandler : View.OnTouchListener {
+        private var startW = 0
+        private var startH = 0
+        private var startRawX = 0f
+        private var startRawY = 0f
+
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            val lp = layoutParams
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startW = lp.width
+                    startH = lp.height
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+                    val minW = (100 * density).toInt()
+                    val minH = (34 * density).toInt()
+                    lp.width = max(minW, startW + dx.toInt())
+                    lp.height = max(minH, startH + dy.toInt())
+                    (context as? OverlayService)?.updateLayout(this@IslandView, lp)
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    // сохраняем размеры в dp
+                    val newWdp = (lp.width / density).toInt()
+                    val newHdp = (lp.height / density).toInt()
+                    if (expanded) {
+                        expandedW = newWdp
+                        expandedH = newHdp
+                        Prefs.setExpandedW(context, newWdp)
+                        Prefs.setExpandedH(context, newHdp)
+                    } else {
+                        collapsedW = newWdp
+                        collapsedH = newHdp
+                        Prefs.setCollapsedW(context, newWdp)
+                        Prefs.setCollapsedH(context, newHdp)
+                    }
                     return true
                 }
             }
