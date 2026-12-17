@@ -15,7 +15,8 @@ import androidx.appcompat.widget.SwitchCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var statusView: TextView
-    private lateinit var sizeLabel: TextView
+    private lateinit var widthLabel: TextView
+    private lateinit var heightLabel: TextView
     private lateinit var pinSwitch: SwitchCompat
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,37 +64,58 @@ class MainActivity : AppCompatActivity() {
         }
 
         pinSwitch = SwitchCompat(this).apply {
-            text = "Закрепить позицию (нельзя перетащить)"
+            text = "Закрепить позицию"
             isChecked = Prefs.isPinned(this@MainActivity)
             setOnCheckedChangeListener { _, isChecked ->
                 Prefs.setPinned(this@MainActivity, isChecked)
-                stopService(Intent(this@MainActivity, OverlayService::class.java))
-                val i = Intent(this@MainActivity, OverlayService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    startForegroundService(i) else startService(i)
+                restartService()
             }
         }
 
-        sizeLabel = TextView(this).apply {
-            text = "Ширина пилюли: ${Prefs.getSize(this@MainActivity)} dp"
+        widthLabel = TextView(this).apply {
+            text = "Ширина: ${Prefs.getCollapsedW(this@MainActivity)} dp"
             setPadding(0, 40, 0, 0)
         }
 
-        val seek = SeekBar(this).apply {
-            max = 100
-            progress = Prefs.getSize(this@MainActivity)
+        val widthSeek = SeekBar(this).apply {
+            max = 350
+            progress = Prefs.getCollapsedW(this@MainActivity)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    sizeLabel.text = "Ширина пилюли: $p dp"
-                    Prefs.setSize(this@MainActivity, p)
+                    widthLabel.text = "Ширина: $p dp"
+                    Prefs.setCollapsedW(this@MainActivity, p)
+                    Prefs.setExpandedW(this@MainActivity, p + 100)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    restartService()
+                }
+            })
+        }
+
+        heightLabel = TextView(this).apply {
+            text = "Высота: ${Prefs.getCollapsedH(this@MainActivity)} dp"
+            setPadding(0, 20, 0, 0)
+        }
+
+        val heightSeek = SeekBar(this).apply {
+            max = 120
+            progress = Prefs.getCollapsedH(this@MainActivity)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    heightLabel.text = "Высота: $p dp"
+                    Prefs.setCollapsedH(this@MainActivity, p)
+                    Prefs.setExpandedH(this@MainActivity, p + 40)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    restartService()
+                }
             })
         }
 
         val help = TextView(this).apply {
-            text = "Жесты: тап — развернуть/свернуть; свайп вниз/вверх — раскрыть/свернуть; перетаскивание — двигать; долгий тап — закрепить/открепить; бросок к краю — прилипание."
+            text = "Жесты: тап — развернуть/свернуть; свайп вниз/вверх — раскрыть/свернуть; перетаскивание — двигать (в любое место, включая строку состояния); долгий тап — закрепить/открепить; в раскрытом состоянии — тяни белый уголок в правом нижнем углу, чтобы менять размер."
             textSize = 12f
             setPadding(0, 40, 0, 0)
         }
@@ -104,11 +126,20 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnStart)
         layout.addView(btnStop)
         layout.addView(pinSwitch)
-        layout.addView(sizeLabel)
-        layout.addView(seek)
+        layout.addView(widthLabel)
+        layout.addView(widthSeek)
+        layout.addView(heightLabel)
+        layout.addView(heightSeek)
         layout.addView(help)
 
         setContentView(layout)
+    }
+
+    private fun restartService() {
+        stopService(Intent(this, OverlayService::class.java))
+        val i = Intent(this, OverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            startForegroundService(i) else startService(i)
     }
 
     override fun onResume() {
