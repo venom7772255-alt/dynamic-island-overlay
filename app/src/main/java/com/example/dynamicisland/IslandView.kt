@@ -25,28 +25,30 @@ import kotlin.math.max
 class IslandView(context: Context) : LinearLayout(context) {
 
     private val density = resources.displayMetrics.density
-    private val collapsedW = (120 * density).toInt()
-    private val collapsedH = (34 * density).toInt()
-    private val expandedW  = (300 * density).toInt()
-    private val expandedH  = (76 * density).toInt()
+
+    // ШИРЕ, чем было (было 120x34 / 300x76)
+    private val collapsedW = (200 * density).toInt()
+    private val collapsedH = (40 * density).toInt()
+    private val expandedW  = (340 * density).toInt()
+    private val expandedH  = (84 * density).toInt()
 
     private var expanded = false
     private var pinned = Prefs.isPinned(context)
 
     private val timeView = TextView(context).apply {
-        textSize = 14f
+        textSize = 16f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         includeFontPadding = false
     }
     private val dateView = TextView(context).apply {
-        textSize = 11f
+        textSize = 12f
         setTextColor(0xFFAAAAAA.toInt())
         gravity = Gravity.CENTER
         includeFontPadding = false
     }
     private val batteryView = TextView(context).apply {
-        textSize = 11f
+        textSize = 13f
         setTextColor(0xFF4CD964.toInt())
         gravity = Gravity.CENTER
         includeFontPadding = false
@@ -68,7 +70,7 @@ class IslandView(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
-        setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
+        setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 100f
@@ -148,13 +150,12 @@ class IslandView(context: Context) : LinearLayout(context) {
         anim.start()
     }
 
-    private inner class TouchHandler : OnTouchListener {
+    private inner class TouchHandler : View.OnTouchListener {
         private var startX = 0f
         private var startY = 0f
         private var startRawX = 0f
         private var startRawY = 0f
         private var moved = false
-        private var downTime = 0L
         private var longPressSent = false
 
         private val longPressTask = Runnable {
@@ -177,7 +178,6 @@ class IslandView(context: Context) : LinearLayout(context) {
                     startRawY = event.rawY
                     moved = false
                     longPressSent = false
-                    downTime = System.currentTimeMillis()
                     handler.postDelayed(longPressTask, 600L)
                     return true
                 }
@@ -190,6 +190,7 @@ class IslandView(context: Context) : LinearLayout(context) {
                         handler.removeCallbacks(longPressTask)
                     }
                     if (moved && !pinned) {
+                        // Свободное перемещение: без ограничений по краям
                         lp.x = (startX + dx).toInt()
                         lp.y = (startY + dy).toInt()
                         (context as? OverlayService)?.updateLayout(v, lp)
@@ -209,7 +210,9 @@ class IslandView(context: Context) : LinearLayout(context) {
                             if (totalDy > 0 && !expanded) toggle()
                             else if (totalDy < 0 && expanded) toggle()
                         }
-                        snapToEdge(v, lp)
+                        // Сохраняем позицию как есть (в любое место, в т.ч. на строку состояния)
+                        Prefs.setX(context, lp.x)
+                        Prefs.setY(context, lp.y)
                     }
                     return true
                 }
@@ -220,22 +223,6 @@ class IslandView(context: Context) : LinearLayout(context) {
                 }
             }
             return false
-        }
-
-        private fun snapToEdge(v: View, lp: android.view.WindowManager.LayoutParams) {
-            val screenW = resources.displayMetrics.widthPixels
-            val margin = (12 * density).toInt()
-            val center = lp.x + v.width / 2
-
-            if (center < screenW / 2) {
-                lp.x = margin
-            } else {
-                lp.x = screenW - v.width - margin
-            }
-            lp.y = max(margin, lp.y)
-            (context as? OverlayService)?.updateLayout(v, lp)
-            Prefs.setX(context, lp.x)
-            Prefs.setY(context, lp.y)
         }
     }
 
