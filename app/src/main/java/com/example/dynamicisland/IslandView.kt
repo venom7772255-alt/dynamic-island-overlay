@@ -12,6 +12,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,6 +20,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 
 class IslandView(context: Context) : LinearLayout(context) {
 
@@ -29,7 +31,7 @@ class IslandView(context: Context) : LinearLayout(context) {
     private val expandedH  = (76 * density).toInt()
 
     private var expanded = false
-    private var dragging = false
+    private var pinned = Prefs.isPinned(context)
 
     private val timeView = TextView(context).apply {
         textSize = 14f
@@ -61,13 +63,18 @@ class IslandView(context: Context) : LinearLayout(context) {
         }
     }
 
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
         setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
-        background = makeBg()
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 100f
+            setColor(0xFF000000.toInt())
+        }
 
-        // Внутри: слева время, по центру пусто, справа батарея
         val left = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -87,19 +94,10 @@ class IslandView(context: Context) : LinearLayout(context) {
         addView(right)
 
         dateView.visibility = GONE
-
         layoutParams = LayoutParams(collapsedW, collapsedH)
-
         setOnTouchListener(TouchHandler())
-
         updateInfo()
         handler.post(ticker)
-    }
-
-    private fun makeBg() = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = 100f
-        setColor(0xFF000000.toInt())
     }
 
     private fun updateInfo() {
@@ -137,7 +135,7 @@ class IslandView(context: Context) : LinearLayout(context) {
         dateView.visibility = if (expand) VISIBLE else GONE
 
         val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 220
+            duration = 200
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val f = it.animatedValue as Float
@@ -150,51 +148,126 @@ class IslandView(context: Context) : LinearLayout(context) {
         anim.start()
     }
 
+    private fun togglePin() {
+        pinned = !pinned
+        Prefs.setPinned(context, pinned)
+        animatePin()
+    }
+
+    private fun animatePin() {
+        // лёгкая вибрация не требуется; просто обновим уведомление
+        (context as? OverlayService)?.updateNotification()
+    }
+
     private inner class TouchHandler : OnTouchListener {
         private var startX = 0f
         private var startY = 0f
         private var startRawX = 0f
         private var startRawY = 0f
+        private var lastRawX = 0f
+        private var lastRawY = 0f
         private var moved = false
+        private var dragging = false
+        private var downTime = 0L
+        private var longPressSent = false
+
+        private val longPressTask = Runnable {
+            if (!moved && !longPressSent) {
+                longPressSent = true
+                togglePin()
+            }
+        }
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            val parent = v.parent as? android.view.ViewGroup ?: return false
             val lp = v.layoutParams as android.view.WindowManager.LayoutParams
 
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = lp.x.toFloat()
                     startY = lp.y.toFloat()
                     startRawX = event.rawX
                     startRawY = event.rawY
+                    lastRawX = event.rawX
+                    lastRawY = event.rawY
                     moved = false
-                    dragging = true
+                    dragging = false
+                    longPressSent = false
+                    downTime = System.currentTimeMillis()
+                    handler.postDelayed(longPressTask, 600L)
                     return true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - startRawX
                     val dy = event.rawY - startRawY
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    if (moved) {
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        moved = true
+                        handler.removeCallbacks(longPressTask)
+                    }
+                    if (moved && !pinned) {
+                        dragging = true
                         lp.x = (startX + dx).toInt()
                         lp.y = (startY + dy).toInt()
                         (context as? OverlayService)?.updateLayout(v, lp)
-                        Prefs.setPosX(context, lp.x)
-                        Prefs.setPosY(context, lp.y)
                     }
+                    lastRawX = event.rawX
+                    lastRawY = event.rawY
                     return true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressTask)
+
+                    val totalDy = event.rawY - startRawY
+                    val totalDx = event.rawX - startRawX
+                    val duration = System.currentTimeMillis() - downTime
+
+                    if (!moved && !longPressSent) {
+                        // одиночный тап
+                        toggle()
+                    } else if (!longPressSent && moved && !pinned) {
+                        // проверяем свайп вверх / вниз
+                        if (abs(totalDy) > 30 * density && abs(totalDy) > abs(totalDx)) {
+                            if (totalDy > 0 && !expanded) toggle()
+                            else if (totalDy < 0 && expanded) toggle()
+                        }
+                        // прилипание к левому/правому краю
+                        snapToEdge(v, lp)
+                    }
                     dragging = false
-                    if (!moved) toggle()
+                    return true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressTask)
+                    dragging = false
                     return true
                 }
             }
             return false
+        }
+
+        private fun snapToEdge(v: View, lp: android.view.WindowManager.LayoutParams) {
+            val screenW = resources.displayMetrics.widthPixels
+            val margin = (12 * density).toInt()
+            val center = lp.x + v.width / 2
+
+            if (center < screenW / 2) {
+                lp.x = margin
+            } else {
+                lp.x = screenW - v.width - margin
+            }
+            // ограничим по Y
+            lp.y = max(margin, lp.y)
+            (context as? OverlayService)?.updateLayout(v, lp)
+            Prefs.setX(context, lp.x)
+            Prefs.setY(context, lp.y)
         }
     }
 
     fun cleanup() {
         handler.removeCallbacks(ticker)
     }
+
+    fun isPinned() = pinned
 }
