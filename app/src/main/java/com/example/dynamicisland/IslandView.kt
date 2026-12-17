@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -22,13 +23,11 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 class IslandView(context: Context) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
 
-    // текущие размеры (dp из Prefs)
     private var collapsedW = Prefs.getCollapsedW(context)
     private var collapsedH = Prefs.getCollapsedH(context)
     private var expandedW  = Prefs.getExpandedW(context)
@@ -106,7 +105,6 @@ class IslandView(context: Context) : FrameLayout(context) {
 
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        // Ручка изменения размера (правый нижний угол), видна в раскрытом состоянии
         resizeHandle = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -194,7 +192,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            val lp = layoutParams as android.view.WindowManager.LayoutParams
+            val lp = layoutParams as WindowManager.LayoutParams
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -257,7 +255,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         private var startRawY = 0f
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            val lp = layoutParams
+            val lp = layoutParams as WindowManager.LayoutParams
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startW = lp.width
@@ -277,7 +275,6 @@ class IslandView(context: Context) : FrameLayout(context) {
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    // сохраняем размеры в dp
                     val newWdp = (lp.width / density).toInt()
                     val newHdp = (lp.height / density).toInt()
                     if (expanded) {
