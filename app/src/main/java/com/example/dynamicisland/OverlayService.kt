@@ -3,6 +3,7 @@ package com.example.dynamicisland
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -32,15 +33,41 @@ class OverlayService : Service() {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .createNotificationChannel(ch)
         }
+
+        val openIntent = Intent(this, MainActivity::class.java)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        else PendingIntent.FLAG_UPDATE_CURRENT
+        val pi = PendingIntent.getActivity(this, 0, openIntent, flags)
+
+        val pinIntent = Intent(this, OverlayService::class.java).apply {
+            action = ACTION_TOGGLE_PIN
+        }
+        val pinPi = PendingIntent.getService(this, 1, pinIntent, flags)
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             Notification.Builder(this, chId)
         else @Suppress("DEPRECATION") Notification.Builder(this)
 
+        val pinned = Prefs.isPinned(this)
         return builder
             .setContentTitle("Dynamic Island активен")
-            .setContentText("Тапни по острову, чтобы развернуть")
+            .setContentText(if (pinned) "Закреплено" else "Тапни, чтобы развернуть")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentIntent(pi)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    if (pinned) "Открепить" else "Закрепить",
+                    pinPi
+                ).build()
+            )
             .build()
+    }
+
+    fun updateNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(1, buildNotification())
     }
 
     private fun addOverlay() {
@@ -49,18 +76,28 @@ class OverlayService : Service() {
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
         val density = resources.displayMetrics.density
+        val screenW = resources.displayMetrics.widthPixels
+        val initialW = (120 * density).toInt()
+        val initialH = (34 * density).toInt()
+
+        var x = Prefs.getX(this)
+        if (x == Int.MIN_VALUE) {
+            x = (screenW - initialW) / 2
+        }
+        val y = Prefs.getY(this)
+
         val params = WindowManager.LayoutParams(
-            (120 * density).toInt(),
-            (34 * density).toInt(),
+            initialW,
+            initialH,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = Prefs.getPosX(this@OverlayService)
-            y = Prefs.getPosY(this@OverlayService)
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
         }
 
         island = IslandView(this)
@@ -71,6 +108,20 @@ class OverlayService : Service() {
         runCatching { windowManager.updateViewLayout(v, lp) }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_TOGGLE_PIN) {
+            val newPinned = !Prefs.isPinned(this)
+            Prefs.setPinned(this, newPinned)
+            island?.let { /* IslandView сам хранит pinned, но обновим через recreate */ }
+            // пересоздадим остров, чтобы применить состояние
+            island?.let { runCatching { windowManager.removeView(it) } }
+            island = null
+            addOverlay()
+            updateNotification()
+        }
+        return START_STICKY
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         island?.let { runCatching { windowManager.removeView(it) } }
@@ -79,4 +130,8 @@ class OverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_TOGGLE_PIN = "com.example.dynamicisland.TOGGLE_PIN"
+    }
 }
