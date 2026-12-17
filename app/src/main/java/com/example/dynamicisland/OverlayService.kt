@@ -77,8 +77,8 @@ class OverlayService : Service() {
 
         val density = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
-        val initialW = (200 * density).toInt()
-        val initialH = (40 * density).toInt()
+        val initialW = (Prefs.getCollapsedW(this) * density).toInt()
+        val initialH = (Prefs.getCollapsedH(this) * density).toInt()
 
         var x = Prefs.getX(this)
         if (x == Int.MIN_VALUE) {
@@ -96,8 +96,6 @@ class OverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // TOP + START = координаты в пикселях от левого верхнего угла,
-            // включая строку состояния (можно тащить хоть на y=0 и выше)
             gravity = Gravity.TOP or Gravity.START
             this.x = x
             this.y = y
